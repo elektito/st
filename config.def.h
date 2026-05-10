@@ -68,6 +68,23 @@ static unsigned int blinktimeout = 800;
 static unsigned int cursorthickness = 2;
 
 /*
+ * Cat -- desktop pet that follows the caret.
+ * scale:        nearest-neighbor zoom of the 24x11 walking sprite.
+ * speed:        walking speed in pixels per second.
+ * gap:          breathing-room pixels between the caret and the cat.
+ * idledelay:    ms of caret stillness required before the cat starts chasing.
+ * startdelay:   ms the cat is hidden after launch (lets the shell prompt render).
+ * sitchangemin/max: ms range between idle-pose changes (head/body sprite swaps).
+ */
+static unsigned int catscale          = 3;
+static unsigned int catspeed          = 120;
+static unsigned int catgap            = 4;
+static unsigned int catidledelay      = 1500;
+static unsigned int catstartdelay     = 500;
+static unsigned int catsitchangemin   = 2000;
+static unsigned int catsitchangemax   = 4500;
+
+/*
  * bell volume. It must be a value between -100 and 100. Use 0 for disabling
  * it
  */

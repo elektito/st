@@ -80,6 +80,7 @@ typedef union {
 void die(const char *, ...);
 void redraw(void);
 void draw(void);
+void tsetdirt(int, int);
 
 void printscreen(const Arg *);
 void printsel(const Arg *);

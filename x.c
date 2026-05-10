@@ -19,6 +19,7 @@ char *argv0;
 #include "arg.h"
 #include "st.h"
 #include "win.h"
+#include "cat.h"
 
 /* types used in config.h */
 typedef struct {
@@ -742,6 +743,7 @@ cresize(int width, int height)
 	tresize(col, row);
 	xresize(col, row);
 	ttyresize(win.tw, win.th);
+	cat_resize(win.w, win.h);
 }
 
 void
@@ -1193,6 +1195,22 @@ xinit(int cols, int rows)
 	/* Xft rendering context */
 	xw.draw = XftDrawCreate(xw.dpy, xw.buf, xw.vis, xw.cmap);
 
+	{
+		CatConfig cfg = {
+			.scale             = (int)catscale,
+			.speed_pxs         = (int)catspeed,
+			.gap_px            = (int)catgap,
+			.idle_delay_ms     = (int)catidledelay,
+			.start_delay_ms    = (int)catstartdelay,
+			.sit_change_min_ms = (int)catsitchangemin,
+			.sit_change_max_ms = (int)catsitchangemax,
+		};
+		cat_init(xw.dpy, xw.scr, xw.vis, xw.cmap,
+		         DefaultDepth(xw.dpy, xw.scr),
+		         dc.col[defaultfg].pixel, dc.col[defaultbg].pixel,
+		         &cfg);
+	}
+
 	/* input methods */
 	if (!ximopen(xw.dpy)) {
 		XRegisterIMInstantiateCallback(xw.dpy, NULL, NULL, NULL,
@@ -1529,6 +1547,10 @@ xdrawcursor(int cx, int cy, Glyph g, int ox, int oy, Glyph og)
 		og.mode ^= ATTR_REVERSE;
 	xdrawglyph(og, ox, oy);
 
+	cat_set_target(borderpx + (cx + 1) * win.cw,    /* right edge of caret cell */
+	               borderpx + (cy + 1) * win.ch);   /* bottom of caret cell */
+	/* Cat row dirty marking is handled centrally before each draw(). */
+
 	if (IS_SET(MODE_HIDE))
 		return;
 
@@ -1688,6 +1710,7 @@ xdrawline(Line line, int x1, int y1, int x2)
 void
 xfinishdraw(void)
 {
+	cat_draw_current(xw.buf, dc.gc);
 	XCopyArea(xw.dpy, xw.buf, xw.win, dc.gc, 0, 0, win.w,
 			win.h, 0, 0);
 	XSetForeground(xw.dpy, dc.gc,
@@ -1957,6 +1980,15 @@ run(void)
 		if (XPending(xw.dpy))
 			timeout = 0;  /* existing events might not set xfd */
 
+		{
+			struct timespec tnow;
+			double cat_to;
+			clock_gettime(CLOCK_MONOTONIC, &tnow);
+			cat_to = cat_timeout_ms(&tnow);
+			if (cat_to >= 0 && (timeout < 0 || cat_to < timeout))
+				timeout = cat_to;
+		}
+
 		seltv.tv_sec = timeout / 1E3;
 		seltv.tv_nsec = 1E6 * (timeout - 1E3 * seltv.tv_sec);
 		tv = timeout >= 0 ? &seltv : NULL;
@@ -1970,6 +2002,13 @@ run(void)
 
 		if (FD_ISSET(ttyfd, &rfd))
 			ttyread();
+
+		if (cat_tick_if_due(&now)) {
+			if (!drawing) {
+				trigger = now;
+				drawing = 1;
+			}
+		}
 
 		xev = 0;
 		while (XPending(xw.dpy)) {
@@ -2015,6 +2054,21 @@ run(void)
 				lastblink = now;
 				timeout = blinktimeout;
 			}
+		}
+
+		/* Mark cat rows dirty so the terminal repaints under the cat
+		 * each cycle — required because the cat's GXinvert rendering
+		 * is a toggle and would flicker without fresh content beneath. */
+		if (cat_visible()) {
+			int top_y, bot_y;
+			cat_dirty_yrange(&top_y, &bot_y);
+			int top_row = (top_y - borderpx) / win.ch;
+			int bot_row = (bot_y - 1 - borderpx) / win.ch;
+			int max_row = win.th / win.ch - 1;
+			if (top_row < 0) top_row = 0;
+			if (bot_row > max_row) bot_row = max_row;
+			if (top_row <= bot_row)
+				tsetdirt(top_row, bot_row);
 		}
 
 		draw();
